@@ -1,12 +1,361 @@
-# Python
-venv/
-__pycache__/
+
+# Environment secrets
 .env
+.env.*
+!.env.example
+**/.env
+**/.env.*
 
-# Node
-node_modules/
-.next/
-.env.local
+# Python environments
+venv/
+.venv/
+env/
 
-# OS
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Logs
+*.log
+logs/
+
+# Local uploaded files
+storage/
+uploads/
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
 .DS_Store
+Thumbs.db
+
+# Build
+build/
+dist/
+*.egg-info/
+
+# Temporary
+*.tmp
+*.bak
+```
+
+# 14. Root `README.md`
+
+<WritingBlock id="63821" variant="document"># ExpertOS – Backend
+
+**Project:** ExpertOS – The $15/hr Expert
+
+**Role:** Member 3 – Backend & Data Engineer
+
+## Technology Stack
+
+- Python 3.13
+- FastAPI
+- SQLAlchemy 2.0
+- PostgreSQL / Supabase
+- Supabase Storage
+- Clerk Authentication
+- Crustdata
+- OpenAI / Pinecone / LlamaParse integration
+- n8n workflow integration
+
+## Backend Responsibilities
+
+1. Secure PDF upload and validation.
+2. PostgreSQL database management.
+3. Analysis job creation and tracking.
+4. Draft history persistence.
+5. Company information enrichment using Crustdata.
+6. Integration with Member 2's n8n workflow.
+7. Integration with Member 4's AI pipeline.
+
+## Installation
+
+```bash
+cd backend
+
+python -m venv venv
+
+source venv/Scripts/activate
+
+pip install -r requirements.txt
+```
+
+## Configuration
+
+Create `backend/.env` using the root `.env.example` template.
+
+Configure PostgreSQL, Supabase Storage and Clerk credentials.
+
+Never commit actual credentials.
+
+## Database
+
+Use Supabase PostgreSQL with SQLAlchemy async.
+
+Apply reviewed database migrations before deployment.
+
+Enable Row Level Security for user-owned tables.
+
+## Start Backend
+
+```bash
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+## Endpoints
+
+| Method | Endpoint |
+|---|---|
+| GET | /health |
+| GET | /ready |
+| POST | /api/v1/upload/ |
+| POST | /api/v1/analyze |
+| GET | /api/v1/analysis/{id} |
+| GET | /api/v1/analysis/{id}/stream |
+| POST | /api/v1/business/enrich |
+
+## Analysis Contract
+
+The analysis response must contain exactly:
+
+- domain
+- draft_letter
+- citations
+- checklist
+- risk_check
+
+## Provider Configuration
+
+`ANALYSIS_PROVIDER=mock` is used for deterministic demo testing.
+
+The `ai` and `n8n` providers remain unavailable until the actual integration contracts are received from Members 4 and 2.
+
+## Deployment
+
+Deploy the backend to Render or Railway.
+
+Configure production environment variables through the hosting dashboard.
+
+Do not upload `.env` to GitHub.
+
+## Member Responsibilities
+
+- Member 1: Frontend and Clerk client integration.
+- Member 2: n8n orchestration, callbacks and automation.
+- Member 3: FastAPI, database, upload, analysis API and Crustdata.
+- Member 4: AI pipeline, RAG, Pinecone, LlamaParse and OpenAI.
+
+## Security
+
+- Enforce authenticated requests.
+- Scope database operations to the authenticated user.
+- Keep uploaded PDFs private.
+- Never expose service-role credentials.
+- Validate all AI responses.
+- Do not automatically execute AI-generated recommendations.
+</WritingBlock>
+
+# 15. What Member 2 and Member 4 must give you
+
+Send these messages to the respective members.
+
+**Message to Member 2**
+
+<WritingBlock id="63822" variant="chat_message">I have completed the Member 3 FastAPI backend integration structure.
+
+I need the following from your side:
+
+1. Actual `n8n_trigger.py` implementation.
+2. Webhook URL.
+3. Exact request JSON.
+4. Expected response JSON.
+5. Whether execution is synchronous or asynchronous.
+6. Callback URL and callback payload, if applicable.
+7. HMAC signature verification requirements.
+8. Error and retry behaviour.
+
+Please don't change my `upload.py`, `analyze.py`, `router.py`, `database.py` or `models.py` without coordinating first.
+
+I have left the n8n provider integration point ready for your implementation.</WritingBlock>
+
+**Message to Member 4**
+
+<WritingBlock id="63823" variant="chat_message">I have completed the Member 3 backend integration structure.
+
+I need your AI pipeline handoff:
+
+1. `backend/app/ai_pipeline/generate.py`
+2. Exact `generate_ai_response()` function signature.
+3. Whether the function is async or synchronous.
+4. How it accepts the two PDFs.
+5. How it accepts the domain.
+6. Exact five-key JSON response.
+7. How citations identify their source document and page.
+8. Exception handling and timeout behaviour.
+9. Required environment variables.
+
+Please preserve the agreed JSON contract:
+domain, draft_letter, citations, checklist, risk_check.
+
+I have left the AI provider integration point ready for your actual implementation.</WritingBlock>
+
+# 16. Database initialization
+
+Your models define the tables, but production database initialization must use migrations.
+
+Do not use `Base.metadata.create_all()` as your production migration strategy.
+
+For the existing directory constraint, use Alembic only if it is already installed and configured in your repository. Otherwise, first configure migrations with your team's approval.
+
+The required tables are:
+
+```text
+user_sessions
+documents
+analysis_jobs
+draft_history
+business_context
+approvals
+api_usage_ledger
+```
+
+You also need to enable and test Supabase RLS policies. The application currently uses a service-role key for Storage, so backend ownership checks are essential.
+
+# 17. Run and validate
+
+From Git Bash:
+
+```bash
+cd ~/OneDrive/Desktop/cp/expert-os/backend
+
+source venv/Scripts/activate
+```
+
+Check compilation:
+
+```bash
+python -m compileall -q app
+```
+
+Check imports:
+
+```bash
+python -c "from app.main import app; print('Import successful')"
+```
+
+Check lint:
+
+```bash
+ruff check app
+```
+
+Format:
+
+```bash
+ruff format app
+```
+
+Run server:
+
+```bash
+python -m uvicorn app.main:app --reload --reload-dir app --host 127.0.0.1 --port 8000
+```
+
+Test:
+
+- <Link url="http://127.0.0.1:8000/health" title="Health"/>
+- <Link url="http://127.0.0.1:8000/ready" title="Readiness"/>
+- <Link url="http://127.0.0.1:8000/docs" title="Swagger (development only)"/>
+
+For production, Swagger is disabled by the supplied configuration.
+
+# 18. Crustdata credit-saving strategy
+
+<box border radius="lg" padding={3} gap={3}>
+  **Recommended hackathon configuration**
+
+  <row justify="between">
+    Crustdata enabled
+
+    <badge color="success">False</badge>
+  </row>
+  <row justify="between">
+    Mode
+
+    **Mock**
+  </row>
+  <row justify="between">
+    Maximum live calls
+
+    **2**
+  </row>
+  <row justify="between">
+    Live approval
+
+    <badge color="warning">False</badge>
+  </row>
+  <divider color="subtle"/>
+  <title size="2xl" color="success" tabularNums>0</title>
+  <text color="secondary" size="xs">Live Crustdata calls during mock testing</text>
+</box>
+
+Only switch to live mode after obtaining the actual Crustdata endpoint and reviewing the request format.
+
+# 19. What is still required before production deployment?
+
+I want to be transparent: the code above is the Member 3 implementation baseline, not a fully verified production release.
+
+| Requirement | Current state |
+|---|---|
+| FastAPI application | Implemented |
+| PostgreSQL models | Implemented |
+| Private PDF upload | Implemented |
+| Clerk JWT verification | Implemented baseline |
+| Crustdata mock/cache | Implemented baseline |
+| Crustdata live endpoint | Awaiting verified API details |
+| AI provider | Member 4 handoff required |
+| n8n provider | Member 2 handoff required |
+| Durable job queue | Still required |
+| Database migrations | Still required |
+| RLS policies | Still required |
+| Rate limiting | Still required |
+| Automated integration tests | Still required |
+| Production deployment | Not yet verified |
+
+Two particularly important fixes before deployment:
+
+- Add durable background job execution, rather than relying on FastAPI `BackgroundTasks`.
+- Add an atomic reservation mechanism for analysis idempotency. The current lookup-then-insert flow can race under concurrent requests.
+
+Also, add a common error-handling layer and per-user authorization checks to all future history, approval and document-deletion endpoints.
+
+---
+
+## 20. Final Member 3 checklist
+
+{@body const checks = ["Updated models.py","Updated database.py","Updated upload.py","Updated analyze.py","Updated crustdata.py","Updated router.py","Updated main.py","Updated requirements.txt","Updated root .env.example","Updated root .gitignore","Updated root README.md","Verified PostgreSQL migrations and RLS","Tested real Supabase PDF upload","Tested Clerk authentication","Tested mock analysis end-to-end","Received Member 2 n8n handoff","Received Member 4 AI handoff","Tested real integrations","Completed production security and deployment checks"]}
+{@body const [checked,setChecked] = DIL.useState({})}
+<box border radius="lg" padding={3} gap={3}>
+  <row justify="between" align="center">
+    **Member 3 completion tracker**
+    <title color="success" size="xl" tabularNums>{Object.values(checked).filter(Boolean).length}/{checks.length}</title>
+  </row>
+  <box background="surface-tertiary" height="8px" radius="full" clip>
+    <box background="#16A36A" height="8px" radius="full" width={`${Object.values(checked).filter(Boolean).length/checks.length*100}%`}/>
+  </box>
+  {#each checks as item,i}
+    <checkbox key={i} checked={!!checked[i]} onChange={v=>setChecked(p=>({...p,[i]:v}))}>{item}</checkbox>
+  {/each}
+</box>
+
+**My recommendation:** First get Part 3B working with actual Supabase Storage and Clerk authentication. Then test mock analysis end-to-end. Only after that should you integrate the other members' AI and n8n implementations. This avoids wasting API credits and discovering integration failures on hackathon day.
