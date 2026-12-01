@@ -1,7 +1,11 @@
 "use client";
 import React, { useState } from 'react';
 
-export default function ToneSlider() {
+export default function ToneSlider({
+  jobId = "123e4567-e89b-12d3-a456-426614174000",
+}: {
+  jobId?: string;
+}) {
   const [toneValue, setToneValue] = useState(1); 
   const [isLoading, setIsLoading] = useState(false);
   
@@ -9,16 +13,30 @@ export default function ToneSlider() {
 
   const handleToneChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = parseInt(e.target.value);
-    setToneValue(newValue); // This updates the UI instantly as you drag
-    
+    setToneValue(newValue);
     setIsLoading(true);
-    console.log(`Requesting AI to rewrite draft with tone: ${toneLabels[newValue]}`);
     
+    // Member 1 will pass the real jobId as a prop once the workspace page exists.
     try {
-      await new Promise(resolve => setTimeout(resolve, 1000)); 
-      console.log("✅ Backend received new tone. Draft updated.");
+      const response = await fetch(`http://localhost:8000/api/v1/analysis/${jobId}/drafts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-dev-user': 'member2-tester', // Bypasses Clerk Auth for local testing
+        },
+        body: JSON.stringify({
+          content: "Current draft text",
+          tone: toneLabels[newValue],
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      
+      console.log(`✅ Backend saved draft with tone: ${toneLabels[newValue]}`);
     } catch (error) {
-      console.error("❌ Failed to update tone", error);
+      console.error("❌ Failed to save draft to backend:", error);
     } finally {
       setIsLoading(false);
     }
@@ -28,7 +46,7 @@ export default function ToneSlider() {
     <div className="p-4 bg-white rounded-lg shadow-sm border border-gray-200 mt-4 relative">
       {isLoading && (
         <div className="absolute top-2 right-2 text-xs text-blue-500 animate-pulse font-semibold">
-          Updating AI...
+          Saving...
         </div>
       )}
       
@@ -43,7 +61,6 @@ export default function ToneSlider() {
         step="1"
         value={toneValue} 
         onChange={handleToneChange}
-        // The 'disabled' attribute was removed here so the slider works smoothly
         className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
       />
       

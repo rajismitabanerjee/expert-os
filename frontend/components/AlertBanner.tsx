@@ -14,7 +14,7 @@ export default function AlertBanner({ show, onClose }: AlertBannerProps) {
       <div className="text-2xl">🚨</div>
       <div>
         <h3 className="font-bold text-sm">Manager Notified</h3>
-        <p className="text-xs text-gray-300">High-value claim sent to mobile via Bitsbee Ops.</p>
+        <p className="text-xs text-gray-300">High-value claim escalated to manager via mobile alert.</p>
       </div>
       <button onClick={onClose} className="ml-4 text-gray-400 hover:text-white">✕</button>
     </div>
