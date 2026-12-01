@@ -1,9 +1,9 @@
 "use client";
 import { useState } from 'react';
-import ToneSlider from '@/components/ToneSlider';
-import ELI5Tooltip from '@/components/ELI5Tooltip';
-import AlertBanner from '@/components/AlertBanner';
-import { triggerEscalation } from '@/lib/api';
+import ToneSlider from '../../components/expertos/ToneSlider';
+import ELI5Tooltip from '../../components/expertos/ELI5Tooltip';
+import AlertBanner from '../../components/expertos/AlertBanner';
+import { triggerEscalation } from '../../lib/api';
 
 export default function TestPage() {
   const [showAlert, setShowAlert] = useState(false);

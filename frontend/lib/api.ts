@@ -1,10 +1,12 @@
+const API_BASE = (process.env.NEXT_PUBLIC_EXPERTOS_API ?? "http://localhost:8000/api/v1").replace(/\/+$/, "");
+
 export async function triggerEscalation(
   jobId: string,
   reason: string,
   setShowAlert: (show: boolean) => void,
 ): Promise<void> {
   const response = await fetch(
-    `http://localhost:8000/api/v1/analysis/${jobId}/escalate`,
+    `${API_BASE}/analysis/${encodeURIComponent(jobId)}/escalate`,
     {
       method: 'POST',
       headers: {
