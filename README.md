@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/Frontend-Next.js-black?style=for-the-badge&logo=next.js" alt="Next.js" />
   <img src="https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge&logo=typescript" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Authentication-Clerk-6C47FF?style=for-the-badge" alt="Clerk" />
+  <img src="https://img.shields.io/badge/LLM%20Gateway-OpenRouter-6467F2?style=for-the-badge" alt="OpenRouter" />
 </p>
 
 ---
@@ -206,7 +207,7 @@ flowchart TB
     N8N --> AI[AI Processing Pipeline]
     AI --> PARSE[LlamaParse]
     AI --> VECTOR[Pinecone Vector Database]
-    AI --> LLM[OpenAI GPT-4o]
+    AI --> ROUTER[OpenRouter LLM Gateway]
     AI --> OLO[Olostep]
     API --> CR[Crustdata]
     N8N --> OPS[Bitsbee Ops]
@@ -221,6 +222,7 @@ flowchart TB
 | Frontend | Authentication, uploads, PDF viewing, drafting, review |
 | Backend | API endpoints, document handling, data storage |
 | AI Pipeline | Parsing, retrieval, prompting, structured generation |
+| LLM Gateway | Routes model requests through OpenRouter |
 | Automation | Workflow orchestration and notifications |
 | External Services | Sponsor-powered data, sharing, testing, and deployment |
 
@@ -235,7 +237,7 @@ flowchart TB
   <img src="https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
   <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/OpenAI-412991?style=flat-square&logo=openai&logoColor=white" alt="OpenAI" />
+  <img src="https://img.shields.io/badge/OpenRouter-6467F2?style=flat-square&logo=openrouter&logoColor=white" alt="OpenRouter" />
   <img src="https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white" alt="n8n" />
 </p>
 
@@ -247,7 +249,7 @@ flowchart TB
 | Authentication | Clerk |
 | Backend | Python, FastAPI |
 | Database | PostgreSQL / Supabase |
-| LLM | OpenAI GPT-4o (project design) |
+| LLM Access | OpenRouter |
 | Document Parsing | LlamaParse |
 | Vector Search | Pinecone |
 | Automation | n8n |
@@ -258,6 +260,8 @@ flowchart TB
 | Alerts | Bitsbee Ops |
 | Landing Page | Bitsbee Tree |
 | Deployment Target | Vercel |
+
+*The exact underlying model used through OpenRouter should be documented once confirmed by the AI team.*
 
 ---
 
@@ -312,7 +316,7 @@ Built by a four-member team with independent development responsibilities.
 | M1 | Lead Frontend & UI Engineer | Workspace, PDF viewer, draft editor, manager dashboard, authentication, Bitsbee Hooks |
 | M2 | Full-Stack & Automation Engineer | Tone Slider, ELI5, n8n, Bitsbee Ops, Keploy |
 | M3 | Backend & Data Engineer | FastAPI, database, API endpoints, Crustdata |
-| M4 | AI & Scraping Engineer | RAG, LlamaParse, Pinecone, prompting, OpenAI, Olostep |
+| M4 | AI & Scraping Engineer | RAG, LlamaParse, Pinecone, prompting, OpenRouter, Olostep |
 
 ---
 
