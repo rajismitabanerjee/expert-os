@@ -10,8 +10,8 @@ import s from "../../app/workspace/workspace.module.css";
 
 type Tab = "draft" | "risk" | "plan";
 
-export default function DraftPanel({ session, onCite, onApproval, onEscalate, readOnly = false }: {
-  session: CaseSession; onCite: (page: number) => void; onApproval?: (ok: boolean) => void; onEscalate?: () => void; readOnly?: boolean;
+export default function DraftPanel({ session, onCite, onApproval, onEscalate, onDemoEscalate, readOnly = false }: {
+  session: CaseSession; onCite: (page: number) => void; onApproval?: (ok: boolean) => void; onEscalate?: () => void; onDemoEscalate?: () => void; readOnly?: boolean;
 }) {
   const { getToken } = useAuth();
   const { result, isSample } = session;
@@ -292,9 +292,14 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, re
           <li className={allTicked ? s.met : ""}><button type="button" onClick={() => setTab("plan")}><i>{allTicked && <Check size={11} />}</i>Complete actions</button></li>
           <li className={approved ? s.met : ""}><span><i>{approved && <Check size={11} />}</i>Your approval</span></li>
         </ol>
-        <button type="button" className={s.primary} disabled={!ready} onClick={approved ? () => setDialog(true) : approve}>
-          <ShieldCheck size={16} />{approved ? "Export" : "Approve & Export"}
-        </button>
+        <div className={s.draftActions}>
+          {!session.backend && onDemoEscalate && (
+            <button type="button" className={s.ghost} onClick={onDemoEscalate}>Escalate to Manager</button>
+          )}
+          <button type="button" className={s.primary} disabled={!ready} onClick={approved ? () => setDialog(true) : approve}>
+            <ShieldCheck size={16} />{approved ? "Export" : "Approve & Export"}
+          </button>
+        </div>
       </footer>}
 
       <pre className={s.printOnly}>{approved ? text : ""}</pre>
