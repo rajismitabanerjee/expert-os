@@ -6,7 +6,6 @@ __pycache__/
 # Env
 .env
 .env.local
-.env.example
 
 # Tool caches
 .pytest_cache/
