@@ -293,52 +293,126 @@ class MockProvider:
 
 
 class AIProvider:
-    """Adapter for Member 4's generate_ai_response() entry point."""
+    """Adapter for Member 4's generate_ai_response() RAG entry point.
+
+    Member 4's ``generate_ai_response(user_query, domain, top_k, document_id)``
+    does not accept PDF bytes: it embeds a query, retrieves chunks from the
+    Pinecone index, then calls the LLM. The adapter therefore indexes both
+    uploaded PDFs (chunk + embed + upsert) under a job-scoped document id and
+    then asks Member 4's function to answer against that scoped retrieval.
+    """
 
     name = "ai"
 
-    def __init__(self, function_path: str) -> None:
+    def __init__(self, function_path: str, top_k: int = 8) -> None:
         self.function_path = function_path
+        self.top_k = top_k
 
     def _load(self) -> Any:
         module_name, _, func_name = self.function_path.partition(":")
         try:
             module = importlib.import_module(module_name)
             return getattr(module, func_name)
-        except (ImportError, AttributeError) as exc:
+        except Exception as exc:  # missing deps, missing API key, bad path
             raise ProviderUnavailable(
-                f"AI function {self.function_path} is not available yet (Member 4)."
+                f"AI function {self.function_path} is not available (Member 4)."
             ) from exc
 
     @staticmethod
-    async def _invoke(fn: Any, inp: AnalysisInput) -> Any:
-        kwargs = {
-            "domain": inp.domain,
-            "rulebook_pdf": inp.rulebook_pdf,
-            "case_pdf": inp.case_pdf,
-        }
-        if inspect.iscoroutinefunction(fn):
-            return await fn(**kwargs)
-        return await asyncio.to_thread(fn, **kwargs)
+    def _pages(pdf_bytes: bytes) -> list[dict[str, Any]]:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        pages: list[dict[str, Any]] = []
+        for number, page in enumerate(reader.pages, start=1):
+            try:
+                text = page.extract_text() or ""
+            except Exception:  # noqa: BLE001 - a single bad page must not abort
+                text = ""
+            if text.strip():
+                pages.append({"page": number, "text": text})
+        return pages
+
+    def _prepare(self, inp: AnalysisInput) -> tuple[str, str]:
+        """Index both PDFs into Pinecone and build the retrieval query (sync)."""
+        from app.ai_pipeline.chunker import chunk_text
+        from app.ai_pipeline.embeddings import generate_embeddings
+        from app.ai_pipeline.vector_db import store_chunks
+
+        rulebook_pages = self._pages(inp.rulebook_pdf)
+        case_pages = self._pages(inp.case_pdf)
+        pages = rulebook_pages + case_pages
+        if not pages:
+            raise ProviderError("No readable text was found in the uploaded PDFs.")
+
+        chunks = chunk_text(pages)
+        if not chunks:
+            raise ProviderError("The uploaded PDFs produced no usable text chunks.")
+
+        embeddings = generate_embeddings(chunks)
+        document_id = f"job-{inp.job_id}"
+        store_chunks(chunks=chunks, embeddings=embeddings, document_id=document_id)
+
+        query = "\n".join(page["text"] for page in case_pages).strip()
+        query = query or "Analyze the attached case documents and draft a response."
+        return document_id, query[:6000]
+
+    @staticmethod
+    def _normalize(raw: Any) -> dict[str, Any]:
+        """Coerce provider output into the backend's strict 5-key contract."""
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ProviderError("AI function returned non-JSON text.") from exc
+        if hasattr(raw, "model_dump"):
+            raw = raw.model_dump()
+        if not isinstance(raw, dict):
+            raise ProviderError("AI function returned an unexpected payload.")
+
+        citations: list[dict[str, Any]] = []
+        for item in raw.get("citations") or []:
+            if not isinstance(item, dict):
+                continue
+            page, text = item.get("page"), item.get("text")
+            # The backend citation contract is exactly {page>=1, text}; drop
+            # webpage citations (page=None) and the extra source_url field.
+            if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+                continue
+            if not isinstance(text, str) or not text.strip():
+                continue
+            citations.append({"page": page, "text": text})
+        normalized = dict(raw)
+        normalized["citations"] = citations
+        return normalized
 
     async def analyze(self, inp: AnalysisInput) -> Any:
         fn = self._load()
         try:
-            raw = await self._invoke(fn, inp)
+            document_id, query = await asyncio.to_thread(self._prepare, inp)
+        except ProviderError:
+            raise
+        except Exception as exc:  # missing deps, Pinecone/index/key problems
+            raise ProviderUnavailable(
+                "The AI pipeline could not index the documents."
+            ) from exc
+
+        kwargs = {
+            "user_query": query,
+            "domain": inp.domain,
+            "top_k": self.top_k,
+            "document_id": document_id,
+        }
+        try:
+            if inspect.iscoroutinefunction(fn):
+                raw = await fn(**kwargs)
+            else:
+                raw = await asyncio.to_thread(fn, **kwargs)
         except TypeError as exc:
             raise ProviderUnavailable(
                 "AI function signature does not match the adapter."
             ) from exc
         except Exception as exc:
             raise ProviderError("AI function raised an error.") from exc
-        if isinstance(raw, str):
-            try:
-                return json.loads(raw)
-            except json.JSONDecodeError as exc:
-                raise ProviderError("AI function returned non-JSON text.") from exc
-        if hasattr(raw, "model_dump"):
-            return raw.model_dump()
-        return raw
+        return self._normalize(raw)
 
 
 class N8nProvider:
