@@ -174,6 +174,18 @@ class DraftResponse(BaseModel):
     created_at: datetime
 
 
+class RewriteToneRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tone: str = Field(min_length=1, max_length=32)
+    current_text: str = Field(min_length=1, max_length=20_000)
+
+
+class RewriteToneResponse(BaseModel):
+    tone: str
+    text: str
+
+
 class EscalateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -293,20 +305,19 @@ class MockProvider:
 
 
 class AIProvider:
-    """Adapter for Member 4's generate_ai_response() RAG entry point.
+    """Adapter for Member 4's generation entry point.
 
-    Member 4's ``generate_ai_response(user_query, domain, top_k, document_id)``
-    does not accept PDF bytes: it embeds a query, retrieves chunks from the
-    Pinecone index, then calls the LLM. The adapter therefore indexes both
-    uploaded PDFs (chunk + embed + upsert) under a job-scoped document id and
-    then asks Member 4's function to answer against that scoped retrieval.
+    By default it extracts page text from both PDFs and calls
+    ``generate_ai_response_from_pages`` (an LLM-only, document-grounded path),
+    so the demo needs only an LLM API key. Set ``AI_FUNCTION_PATH`` to
+    ``app.ai_pipeline.generate:generate_ai_response`` to use the optional
+    Pinecone RAG path instead.
     """
 
     name = "ai"
 
-    def __init__(self, function_path: str, top_k: int = 8) -> None:
+    def __init__(self, function_path: str) -> None:
         self.function_path = function_path
-        self.top_k = top_k
 
     def _load(self) -> Any:
         module_name, _, func_name = self.function_path.partition(":")
@@ -319,41 +330,39 @@ class AIProvider:
             ) from exc
 
     @staticmethod
-    def _pages(pdf_bytes: bytes) -> list[dict[str, Any]]:
+    def _pages(
+        pdf_bytes: bytes, source: str, max_chars: int = 30_000
+    ) -> list[dict[str, Any]]:
         reader = PdfReader(io.BytesIO(pdf_bytes))
         pages: list[dict[str, Any]] = []
+        used = 0
         for number, page in enumerate(reader.pages, start=1):
+            if used >= max_chars:
+                break
             try:
-                text = page.extract_text() or ""
+                text = (page.extract_text() or "").strip()
             except Exception:  # noqa: BLE001 - a single bad page must not abort
                 text = ""
-            if text.strip():
-                pages.append({"page": number, "text": text})
+            if not text:
+                continue
+            remaining = max_chars - used
+            if len(text) > remaining:
+                text = text[:remaining]
+            pages.append({"page": number, "text": text, "source": source})
+            used += len(text)
         return pages
 
-    def _prepare(self, inp: AnalysisInput) -> tuple[str, str]:
-        """Index both PDFs into Pinecone and build the retrieval query (sync)."""
-        from app.ai_pipeline.chunker import chunk_text
-        from app.ai_pipeline.embeddings import generate_embeddings
-        from app.ai_pipeline.vector_db import store_chunks
-
-        rulebook_pages = self._pages(inp.rulebook_pdf)
-        case_pages = self._pages(inp.case_pdf)
+    def _prepare(self, inp: AnalysisInput) -> tuple[list[dict[str, Any]], str]:
+        """Extract page text from both PDFs and build the case query (sync)."""
+        rulebook_pages = self._pages(inp.rulebook_pdf, "Rulebook")
+        case_pages = self._pages(inp.case_pdf, "Case file")
         pages = rulebook_pages + case_pages
         if not pages:
             raise ProviderError("No readable text was found in the uploaded PDFs.")
 
-        chunks = chunk_text(pages)
-        if not chunks:
-            raise ProviderError("The uploaded PDFs produced no usable text chunks.")
-
-        embeddings = generate_embeddings(chunks)
-        document_id = f"job-{inp.job_id}"
-        store_chunks(chunks=chunks, embeddings=embeddings, document_id=document_id)
-
         query = "\n".join(page["text"] for page in case_pages).strip()
         query = query or "Analyze the attached case documents and draft a response."
-        return document_id, query[:6000]
+        return pages, query[:6000]
 
     @staticmethod
     def _normalize(raw: Any) -> dict[str, Any]:
@@ -387,19 +396,18 @@ class AIProvider:
     async def analyze(self, inp: AnalysisInput) -> Any:
         fn = self._load()
         try:
-            document_id, query = await asyncio.to_thread(self._prepare, inp)
+            pages, query = await asyncio.to_thread(self._prepare, inp)
         except ProviderError:
             raise
-        except Exception as exc:  # missing deps, Pinecone/index/key problems
+        except Exception as exc:  # unreadable/corrupt PDFs
             raise ProviderUnavailable(
-                "The AI pipeline could not index the documents."
+                "The AI pipeline could not read the uploaded PDFs."
             ) from exc
 
         kwargs = {
-            "user_query": query,
+            "pages": pages,
             "domain": inp.domain,
-            "top_k": self.top_k,
-            "document_id": document_id,
+            "user_query": query,
         }
         try:
             if inspect.iscoroutinefunction(fn):
@@ -585,6 +593,18 @@ class JobRunner:
                     "contract_violation",
                     extra={"ctx": {"job_id": str(job_id), "fields": exc.fields}},
                 )
+            logger.warning(
+                "provider_failed",
+                exc_info=True,
+                extra={
+                    "ctx": {
+                        "job_id": str(job_id),
+                        "provider": self.provider.name,
+                        "code": code,
+                        "reason": str(exc)[:500],
+                    }
+                },
+            )
             if self.settings.DEMO_FALLBACK_TO_MOCK:
                 provider_name = "mock-fallback"
                 result = await self._call(MockProvider(), inp, domain, max_page)
@@ -910,6 +930,80 @@ async def list_drafts(
 ) -> list[DraftResponse]:
     job = await _own_job(db, user, analysis_id)
     return [DraftResponse.model_validate(d) for d in await repo.list_drafts(db, job.id)]
+
+
+ALLOWED_TONES = ("Polite", "Professional", "Firm", "Aggressive")
+
+
+@router.post(
+    "/analysis/{analysis_id}/rewrite-tone",
+    response_model=RewriteToneResponse,
+    summary="Rewrite the current draft in a different tone",
+)
+async def rewrite_tone(
+    analysis_id: uuid.UUID,
+    body: RewriteToneRequest,
+    user: Annotated[AuthUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> RewriteToneResponse:
+    await _own_job(db, user, analysis_id)
+
+    tone = body.tone.strip().title()
+    if tone not in ALLOWED_TONES:
+        raise AppError(
+            "INVALID_TONE",
+            "Tone must be Polite, Professional, Firm or Aggressive.",
+            422,
+        )
+
+    current_text = body.current_text.strip()
+    if not current_text:
+        raise AppError("EMPTY_DRAFT", "There is no draft text to rewrite.", 422)
+
+    from app.ai_pipeline.llm import generate_response
+
+    system_prompt = (
+        "You are an expert editor for professional case correspondence. "
+        "Rewrite the supplied text in the requested tone while preserving every "
+        "fact, number, citation and instruction exactly. Do not add or remove "
+        "claims. Return only the rewritten text, with no preamble, quotation "
+        "marks, Markdown or commentary."
+    )
+    user_prompt = (
+        f"Rewrite the following text in a {tone} tone. "
+        "Keep the meaning identical but change the phrasing.\n\n"
+        f"TEXT:\n{current_text}"
+    )
+
+    try:
+        rewritten = await asyncio.to_thread(
+            generate_response, system_prompt, user_prompt
+        )
+    except Exception as exc:  # missing key or upstream provider failure
+        logger.warning(
+            "tone_rewrite_failed",
+            extra={
+                "ctx": {
+                    "job_id": str(analysis_id),
+                    "tone": tone,
+                    "reason": str(exc)[:300],
+                }
+            },
+        )
+        raise AppError(
+            "REWRITE_FAILED",
+            "Could not rewrite this draft right now. Please try again.",
+            502,
+        ) from exc
+
+    text = rewritten.strip()
+    if not text:
+        raise AppError(
+            "REWRITE_EMPTY",
+            "The AI returned an empty rewrite. Please try again.",
+            502,
+        )
+    return RewriteToneResponse(tone=tone, text=text)
 
 
 @router.post(

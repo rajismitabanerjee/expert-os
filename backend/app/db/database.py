@@ -80,7 +80,9 @@ class Settings(BaseSettings):
     ANALYSIS_TIMEOUT_SECONDS: float = 120.0
     DEMO_FALLBACK_TO_MOCK: bool = False
     MOCK_DELAY_SECONDS: float = 0.0
-    AI_FUNCTION_PATH: str = "app.ai_pipeline.generate:generate_ai_response"
+    AI_FUNCTION_PATH: str = (
+        "app.ai_pipeline.generate:generate_ai_response_from_pages"
+    )
     STREAM_POLL_SECONDS: float = 0.25
     N8N_WEBHOOK_URL: str = ""
 

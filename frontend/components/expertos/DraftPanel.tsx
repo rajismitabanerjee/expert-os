@@ -5,7 +5,7 @@ import { AlertTriangle, Check, Copy, Download, FastForward, ListChecks, PenLine,
 import type { CaseSession, Tone } from "./types";
 import { SAMPLES } from "./data";
 import { ApprovalAlert, NOTIFY_ON_APPROVAL, Notice, ToneControl, TONES } from "./slots";
-import { escalateForManager, saveDraftVersion } from "./api";
+import { escalateForManager, rewriteTone, saveDraftVersion } from "./api";
 import s from "../../app/workspace/workspace.module.css";
 
 type Tab = "draft" | "risk" | "plan";
@@ -37,15 +37,18 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, on
   const [escalating, setEscalating] = useState(false);
   const [escalated, setEscalated] = useState(false);
   const [escalationError, setEscalationError] = useState("");
+  const [rewriting, setRewriting] = useState(false);
+  const [rewriteError, setRewriteError] = useState("");
   const area = useRef<HTMLTextAreaElement>(null);
   const shareTimer = useRef<number | null>(null);
+  const rewriteRequest = useRef<AbortController | null>(null);
   const demoDraftKey = `expertos:demo-draft:${session.reference}`;
 
   const text = drafts[tone];
   const streaming = !readOnly && shown < result.draft_letter.length && tone === 1;
   const ticked = done.filter(Boolean).length;
   const allTicked = ticked === done.length;
-  const ready = !streaming && riskSeen && allTicked && text.trim().length > 0;
+  const ready = !streaming && !rewriting && riskSeen && allTicked && text.trim().length > 0;
 
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(result.draft_letter.length);
@@ -56,6 +59,8 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, on
   useEffect(() => () => {
     if (shareTimer.current !== null) window.clearTimeout(shareTimer.current);
   }, []);
+
+  useEffect(() => () => rewriteRequest.current?.abort(), []);
 
   useEffect(() => {
     if (!isSample || readOnly) return;
@@ -83,7 +88,21 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, on
   }, [text, tab, streaming]);
 
   const revoke = () => { setAlert(false); setApproved(false); onApproval?.(false); };
-  const approve = () => { setApproved(true); onApproval?.(true); setDialog(true); setAlert(NOTIFY_ON_APPROVAL); };
+  const approve = async () => {
+    if (session.backend && !readOnly && session.backend.provider !== "mock" && !escalated) {
+      try {
+        const token = await getToken();
+        if (token) {
+          await escalateForManager(session.backend.analysisId, token, "Approved and ready for export");
+          setEscalated(true);
+          onEscalate?.();
+        }
+      } catch {
+        /* Already escalated (409) or offline: approval still proceeds. */
+      }
+    }
+    setApproved(true); onApproval?.(true); setDialog(true); setAlert(NOTIFY_ON_APPROVAL);
+  };
   const download = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -137,6 +156,39 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, on
     } catch {
       setDemoSaved(false);
       setSaveError("This browser could not save the demo draft. Check its local storage settings and try again.");
+    }
+  };
+
+  const changeTone = async (next: Tone) => {
+    if (next === tone) return;
+    const source = drafts[tone];
+    setTone(next);
+    revoke();
+    setSavedVersion(null);
+    setDemoSaved(false);
+    setSaveError("");
+    setRewriteError("");
+
+    // Sample drafts are prewritten; only the connected backend can rephrase.
+    if (!session.backend || isSample || readOnly) return;
+
+    rewriteRequest.current?.abort();
+    const controller = new AbortController();
+    rewriteRequest.current = controller;
+    setRewriting(true);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Your sign-in session has expired. Sign in again, then retry.");
+      const rewritten = await rewriteTone(session.backend.analysisId, token, TONES[next], source, controller.signal);
+      if (controller.signal.aborted) return;
+      setDrafts((prev) => prev.map((d, i) => (i === next ? rewritten : d)));
+      setSavedVersion(null);
+      setDemoSaved(false);
+    } catch (reason) {
+      if (controller.signal.aborted || (reason instanceof DOMException && reason.name === "AbortError")) return;
+      setRewriteError(reason instanceof Error ? reason.message : "The backend could not rewrite this draft.");
+    } finally {
+      if (rewriteRequest.current === controller) setRewriting(false);
     }
   };
 
@@ -213,7 +265,7 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, on
       <div className={s.workScroll}>
         <div className={s.fade} role="tabpanel" hidden={tab !== "draft"}>
             {!readOnly && <div className={s.controls}>
-              <ToneControl disabled={!isSample || streaming} onChange={(t) => { setTone(t); revoke(); setSavedVersion(null); setSaveError(""); }} />
+              <ToneControl disabled={streaming || rewriting} onChange={(t) => { void changeTone(t); }} />
               <div className={s.draftActions}>
                 {session.backend ? (
                   <button type="button" className={s.ghost} disabled={saving || streaming || !text.trim()}
@@ -247,13 +299,14 @@ export default function DraftPanel({ session, onCite, onApproval, onEscalate, on
                 <a href="https://bitsb.ee/rakesh.kumar.shah" target="_blank" rel="noopener noreferrer">View Bitsbee Profile</a>
               </div>}
             </div>
-            {!readOnly && !isSample && <Notice>Tone variants need a backend rewrite endpoint. You can edit this draft directly.</Notice>}
+            {!readOnly && !isSample && rewriting && <Notice>Rewriting this draft in a {TONES[tone]} tone…</Notice>}
+            {!readOnly && !isSample && rewriteError && <Notice kind="error">{rewriteError}</Notice>}
             {!readOnly && isSample && <Notice>Sample tone choices use prewritten demo drafts; they do not call AI.</Notice>}
             <article className={`${s.letter} ${approved ? s.letterApproved : ""}`}>
               <div className={s.letterMeta}><span>{TONES[tone]} draft · Ref. {session.reference}</span><span>{readOnly ? "Read only" : streaming ? "AI is writing" : "Editable"}</span></div>
               {streaming
                 ? <div className={s.stream} aria-busy="true">{text.slice(0, shown)}<i /></div>
-                : <textarea key={tone} ref={area} value={text} readOnly={readOnly || saving} aria-label="Letter draft" onChange={(e) => { setDrafts(drafts.map((d, i) => i === tone ? e.target.value : d)); setSavedVersion(null); setDemoSaved(false); setSaveError(""); revoke(); }} />}
+                : <textarea key={tone} ref={area} value={text} readOnly={readOnly || saving || rewriting} aria-label="Letter draft" onChange={(e) => { setDrafts(drafts.map((d, i) => i === tone ? e.target.value : d)); setSavedVersion(null); setDemoSaved(false); setSaveError(""); revoke(); }} />}
             </article>
             <div className={s.sources}>
               <span className={s.eyebrow}>Check the sources</span>

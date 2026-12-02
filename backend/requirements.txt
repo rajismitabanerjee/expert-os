@@ -14,8 +14,14 @@ pypdf==7.2.0
 PyJWT[crypto]==2.15.1
 cryptography==50.0.2
 
-# Member 4 AI pipeline (RAG: parse -> chunk -> embed -> Pinecone -> LLM)
+# Optional RAG pipeline for AI_FUNCTION_PATH=...:generate_ai_response
+# (parse -> chunk -> embed -> Pinecone -> LLM). NOT required for the default
+# document-grounded path (generate_ai_response_from_pages), which needs only
+# the runtime deps above. These pull large downloads (torch); uncomment only
+# if you switch to the RAG path.
+# llama-cloud
+# pinecone
+# sentence-transformers
+
+# Used by app/services/olostep.py (optional web ingestion)
 requests
-llama-cloud
-pinecone
-sentence-transformers

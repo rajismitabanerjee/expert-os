@@ -7,6 +7,7 @@ import { Notice } from "./slots";
 import s from "../../app/workspace/workspace.module.css";
 
 const ACCEPT = [".pdf"];
+const MAX_BYTES = 10 * 1024 * 1024;
 const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 function DropZone({ title, hint, icon, file, onFile, onReady }: {
@@ -33,8 +34,14 @@ function DropZone({ title, hint, icon, file, onFile, onReady }: {
 
   const take = (f?: File) => {
     if (!f) return;
-    if (!ACCEPT.some((x) => f.name.toLowerCase().endsWith(x))) return setError("Use a PDF file.");
-    if (f.size > 10 * 1048576) return setError("Each PDF must be 10 MB or smaller.");
+    if (!ACCEPT.some((x) => f.name.toLowerCase().endsWith(x))) {
+      onFile(null);
+      return setError("Use a PDF file.");
+    }
+    if (f.size > MAX_BYTES) {
+      onFile(null);
+      return setError("File exceeds the 10 MB limit. Choose a smaller PDF.");
+    }
     setError(""); onFile(f);
   };
 

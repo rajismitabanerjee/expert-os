@@ -17,8 +17,6 @@ import s from "./workspace.module.css";
 
 const DOMAINS: [Domain, typeof Cpu][] = [["medical", HeartPulse], ["tax", Landmark], ["tech", Cpu]];
 const sampleSession = (d: Domain): CaseSession => ({ id: Date.now(), name: SAMPLES[d].name, reference: SAMPLES[d].reference, result: sampleResult(d), isSample: true });
-const API_BASE = (process.env.NEXT_PUBLIC_EXPERTOS_API ?? "http://localhost:8000/api/v1").replace(/\/+$/, "");
-const DEMO_JOB_ID = "123e4567-e89b-12d3-a456-426614174000";
 
 export default function WorkspacePage() {
   const { getToken } = useAuth();
@@ -88,26 +86,6 @@ export default function WorkspacePage() {
     }
   };
 
-  const handleEscalate = async () => {
-    const jobId = session?.backend?.analysisId ?? DEMO_JOB_ID;
-    try {
-      await fetch(`${API_BASE}/analysis/${encodeURIComponent(jobId)}/escalate`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-dev-user": "m1-frontend",
-          "x-dev-role": "manager",
-        },
-        body: JSON.stringify({ reason: "High value claim" }),
-      });
-    } catch (error) {
-      console.error(error);
-    } finally {
-      /* fetch only rejects on network errors; the banner must show even on a 4xx/5xx. */
-      setShowAlert(true);
-    }
-  };
-
   return (
     <div className={s.root}>
       <div className={s.alertSlot}>
@@ -157,7 +135,7 @@ export default function WorkspacePage() {
             <DraftPanel session={session}
               onApproval={(ok) => { setApproved(ok); if (ok) setShowAlert(true); }}
               onEscalate={() => setShowAlert(true)}
-              onDemoEscalate={handleEscalate}
+              onDemoEscalate={() => setShowAlert(true)}
               onCite={(page) => { setTarget({ page, n: Date.now() }); setMobile("case"); }} />
           </div>
         </>)}

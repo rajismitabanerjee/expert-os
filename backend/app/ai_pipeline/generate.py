@@ -1,8 +1,14 @@
 import json
+import re
 
-from .embeddings import generate_embeddings
-from .vector_db import search_chunks
 from .llm import generate_response
+
+try:  # Optional RAG stack; the default demo path does not need it.
+    from .embeddings import generate_embeddings
+    from .vector_db import search_chunks
+except Exception:  # noqa: BLE001 - missing optional deps must not break imports
+    generate_embeddings = None  # type: ignore[assignment]
+    search_chunks = None  # type: ignore[assignment]
 from .prompts import (
     MEDICAL_PROMPT,
     TAX_PROMPT,
@@ -40,6 +46,21 @@ REQUIRED_REVIEW_KEYS = {
 }
 
 
+_FENCED = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
+
+
+def _extract_json(raw_response: str) -> str:
+    """Strip Markdown fences or surrounding prose that LLMs often add."""
+    text = raw_response.strip()
+    if text.startswith("```"):
+        text = _FENCED.sub("", text).strip()
+    if not text.startswith("{"):
+        start, end = text.find("{"), text.rfind("}")
+        if start != -1 and end > start:
+            text = text[start : end + 1]
+    return text
+
+
 def parse_json_response(raw_response: str, error_message: str) -> dict:
     """Parse and validate a JSON object returned by the LLM."""
 
@@ -47,7 +68,7 @@ def parse_json_response(raw_response: str, error_message: str) -> dict:
         raise ValueError(error_message)
 
     try:
-        data = json.loads(raw_response)
+        data = json.loads(_extract_json(raw_response))
     except json.JSONDecodeError as exc:
         raise ValueError(error_message) from exc
 
@@ -84,6 +105,12 @@ def generate_ai_response(
     if document_id is not None:
         if not isinstance(document_id, str) or not document_id.strip():
             raise ValueError("document_id cannot be empty.")
+
+    if generate_embeddings is None or search_chunks is None:
+        raise RuntimeError(
+            "RAG dependencies are not installed (sentence-transformers / pinecone). "
+            "Use generate_ai_response_from_pages for the document-grounded path."
+        )
 
     # Step 2: Generate query embedding
     query_embedding = generate_embeddings([
@@ -378,6 +405,141 @@ Do not add Markdown or text outside the JSON.
     response_data["risk_check"] += review_text
 
     return response_data
+
+
+def generate_ai_response_from_pages(
+    pages: list[dict],
+    domain: str = "medical",
+    user_query: str = "",
+    max_context_chars: int = 60_000,
+) -> dict:
+    """Document-grounded generation without Pinecone or embeddings.
+
+    Uses the page text extracted by the caller directly as context. This is the
+    default provider path: it needs only an LLM key, so it runs with the base
+    runtime dependencies.
+    """
+
+    if domain not in PROMPTS:
+        raise ValueError("Domain must be medical, tax, or tech.")
+
+    if not isinstance(pages, list) or not pages:
+        raise ValueError("No document pages were provided.")
+
+    query = (user_query or "").strip() or (
+        "Analyze the attached case documents and draft a response."
+    )
+
+    blocks: list[str] = []
+    valid_pages: set[int] = set()
+    used = 0
+
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+
+        number = page.get("page")
+        text = page.get("text")
+
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            continue
+
+        if not isinstance(text, str) or not text.strip():
+            continue
+
+        label = page.get("source") or "Document"
+        block = f"{label} - Page {number}\n{text.strip()}"
+
+        if used + len(block) > max_context_chars:
+            break
+
+        blocks.append(block)
+        valid_pages.add(number)
+        used += len(block)
+
+    if not blocks:
+        raise ValueError("No usable page text was provided.")
+
+    context = "\n\n".join(blocks)
+
+    user_prompt = f"""CASE REQUEST:
+{query}
+
+SOURCE DOCUMENTS (rulebook and case file, with page numbers):
+{context}
+
+Using ONLY the source documents above, produce the JSON response the system prompt requires.
+
+RULES:
+- Use the exact page numbers shown above for every citation.
+- Quote citations verbatim from the source text.
+- Do not invent facts, rules, deadlines, page numbers or URLs.
+- If evidence is missing, say so in risk_check.
+
+Return ONLY the JSON object."""
+
+    raw_response = generate_response(PROMPTS[domain], user_prompt)
+    return _coerce_result(
+        parse_json_response(raw_response, "The AI did not return valid JSON."),
+        domain,
+        valid_pages,
+    )
+
+
+def _coerce_result(data: dict, domain: str, valid_pages: set[int]) -> dict:
+    """Validate the 5-key shape and keep only citations pointing at real pages."""
+    if not isinstance(data, dict):
+        raise ValueError("AI response must be a JSON object.")
+
+    missing = REQUIRED_RESPONSE_KEYS - set(data)
+    if missing:
+        raise ValueError(f"AI response is missing required keys: {sorted(missing)}")
+
+    if data.get("domain") != domain:
+        raise ValueError("AI returned an incorrect domain.")
+
+    draft = data.get("draft_letter")
+    if not isinstance(draft, str) or not draft.strip():
+        raise ValueError("draft_letter must be a non-empty string.")
+
+    risk = data.get("risk_check")
+    if not isinstance(risk, str):
+        raise ValueError("risk_check must be a string.")
+
+    checklist = data.get("checklist")
+    if not isinstance(checklist, list) or not all(isinstance(i, str) for i in checklist):
+        raise ValueError("checklist must be a list of strings.")
+
+    citations: list[dict] = []
+    for citation in data.get("citations") or []:
+        if not isinstance(citation, dict):
+            continue
+
+        quoted = citation.get("text")
+        page = citation.get("page")
+
+        if not isinstance(quoted, str) or not quoted.strip():
+            continue
+        if isinstance(page, bool):
+            continue
+
+        try:
+            page = int(page)
+        except (TypeError, ValueError):
+            continue
+
+        if page not in valid_pages:
+            continue
+
+        citations.append({"page": page, "source_url": None, "text": quoted.strip()})
+
+    return {
+        "domain": domain,
+        "draft_letter": draft,
+        "citations": citations,
+        "checklist": checklist,
+        "risk_check": risk,
+    }
 
 
 def review_ai_response(

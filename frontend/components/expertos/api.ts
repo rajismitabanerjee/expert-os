@@ -196,6 +196,29 @@ export async function saveDraftVersion(
   return saved;
 }
 
+export async function rewriteTone(
+  analysisId: string,
+  token: string,
+  tone: string,
+  currentText: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const result = await request<{ tone: string; text: string }>(
+    `/analysis/${encodeURIComponent(analysisId)}/rewrite-tone`,
+    token,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tone, current_text: currentText }),
+      signal,
+    },
+  );
+  if (!result || typeof result.text !== "string" || !result.text.trim()) {
+    throw new Error("The backend did not return rewritten text.");
+  }
+  return result.text;
+}
+
 export async function escalateForManager(
   analysisId: string,
   token: string,
