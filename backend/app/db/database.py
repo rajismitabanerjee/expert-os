@@ -14,7 +14,7 @@ from typing import Any, Literal, Protocol
 from fastapi import Depends, Request
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -444,12 +444,22 @@ async def find_reusable_job(
     db: AsyncSession, dedup_key: str, include_completed: bool = True
 ) -> AnalysisJob | None:
     statuses = list(ACTIVE_STATUSES) + (["completed"] if include_completed else [])
-    stmt = (
-        select(AnalysisJob)
-        .where(AnalysisJob.dedup_key == dedup_key, AnalysisJob.status.in_(statuses))
-        .order_by(AnalysisJob.created_at.desc())
-        .limit(1)
+    stmt = select(AnalysisJob).where(
+        AnalysisJob.dedup_key == dedup_key, AnalysisJob.status.in_(statuses)
     )
+    if include_completed:
+        # Never reuse a completed mock result as a real analysis: an earlier
+        # mock/fallback job would otherwise block the real AI run for the same
+        # uploads. Active jobs are still reused to avoid duplicate work.
+        stmt = stmt.where(
+            or_(
+                AnalysisJob.status.in_(ACTIVE_STATUSES),
+                func.coalesce(AnalysisJob.provider, "").notin_(
+                    ("mock", "mock-fallback")
+                ),
+            )
+        )
+    stmt = stmt.order_by(AnalysisJob.created_at.desc()).limit(1)
     return (await db.execute(stmt)).scalar_one_or_none()
 
 

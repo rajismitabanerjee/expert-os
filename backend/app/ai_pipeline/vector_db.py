@@ -1,34 +1,52 @@
+"""Pinecone vector store (optional RAG path; requires pinecone and PINECONE_API_KEY)."""
+
+from __future__ import annotations
+
 import os
+
 from dotenv import load_dotenv
-from pinecone import Pinecone, DenseVectorQuery
 
 load_dotenv()
 
-PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
-INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "expert-os-local")
 NAMESPACE = "expert-os"
 EMBEDDING_DIMENSION = 384
 
 
+def _index_name() -> str:
+    return os.getenv("PINECONE_INDEX_NAME", "expert-os-local")
+
+
+def _pinecone_sdk():
+    try:
+        from pinecone import Pinecone
+    except ImportError as exc:
+        raise RuntimeError(
+            "pinecone is not installed. Install it (pip install pinecone) to use "
+            "the RAG vector path."
+        ) from exc
+    return Pinecone
+
+
 def get_pinecone_index():
-    if not PINECONE_API_KEY:
-        raise ValueError("PINECONE_API_KEY is missing from .env")
+    api_key = (os.getenv("PINECONE_API_KEY") or "").strip()
+    if not api_key:
+        raise ValueError("PINECONE_API_KEY is missing from backend/.env.")
 
-    pc = Pinecone(api_key=PINECONE_API_KEY)
+    Pinecone = _pinecone_sdk()
+    pc = Pinecone(api_key=api_key)
 
-    if not pc.indexes.exists(INDEX_NAME):
-        raise ValueError(
-            f"Pinecone index '{INDEX_NAME}' does not exist."
-        )
+    index_name = _index_name()
+    if not pc.indexes.exists(index_name):
+        raise ValueError(f"Pinecone index '{index_name}' does not exist.")
 
-    return pc.index(INDEX_NAME)
+    return pc.index(index_name)
 
 
 def store_chunks(
     chunks: list[dict],
     embeddings: list[list[float]],
     document_id: str,
-    source_url: str = None
+    source_url: str = None,
 ):
     """Store PDF or webpage chunks in Pinecone."""
 
@@ -62,7 +80,7 @@ def store_chunks(
             "embedding": embedding,
             "title": text,
             "document_id": document_id,
-            "text": text
+            "text": text,
         }
 
         page_number = chunk.get("page")
@@ -87,10 +105,7 @@ def store_chunks(
 
         documents.append(document)
 
-    response = index.documents.upsert(
-        namespace=NAMESPACE,
-        documents=documents
-    )
+    response = index.documents.upsert(namespace=NAMESPACE, documents=documents)
 
     return response.upserted_count
 
@@ -98,12 +113,9 @@ def store_chunks(
 def search_chunks(
     query_embedding: list[float],
     top_k: int = 5,
-    document_id: str = None
+    document_id: str = None,
 ):
-    """
-    Retrieve relevant chunks.
-    When document_id is provided, restrict retrieval to that document.
-    """
+    """Retrieve relevant chunks, optionally restricted to one document."""
 
     if not isinstance(query_embedding, list):
         raise ValueError("Query embedding must be a list.")
@@ -118,29 +130,24 @@ def search_chunks(
         if not isinstance(document_id, str) or not document_id.strip():
             raise ValueError("document_id cannot be empty.")
 
+    try:
+        from pinecone import DenseVectorQuery
+    except ImportError as exc:
+        raise RuntimeError(
+            "pinecone is not installed. Install it (pip install pinecone) to use "
+            "the RAG vector path."
+        ) from exc
+
     index = get_pinecone_index()
 
     search_arguments = {
         "namespace": NAMESPACE,
         "top_k": top_k,
-        "score_by": [
-            DenseVectorQuery(
-                field="embedding",
-                values=query_embedding
-            )
-        ],
-        "include_fields": [
-            "title",
-            "text",
-            "page",
-            "document_id",
-            "source_url"
-        ]
+        "score_by": [DenseVectorQuery(field="embedding", values=query_embedding)],
+        "include_fields": ["title", "text", "page", "document_id", "source_url"],
     }
 
     if document_id is not None:
-        search_arguments["filter"] = {
-            "document_id": {"$eq": document_id}
-        }
+        search_arguments["filter"] = {"document_id": {"$eq": document_id}}
 
     return index.documents.search(**search_arguments)

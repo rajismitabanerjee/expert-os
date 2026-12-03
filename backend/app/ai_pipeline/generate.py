@@ -45,15 +45,36 @@ REQUIRED_REVIEW_KEYS = {
     "overall_risk_assessment"
 }
 
+# Prepended to every generation request. Keeps the model on the exact 5-key
+# contract and forces the checklist to be grounded in the actual document.
+STRICT_SYSTEM_PROMPT = """
+You are an expert analyst. Read the provided document. Output ONLY a valid JSON object with these exact 5 keys: domain, draft_letter, citations, checklist, risk_check. The checklist must be specific to the document's contents.
 
-_FENCED = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
+Output contract:
+- "domain": exactly "{domain}".
+- "draft_letter": a complete, professional, ready-to-send letter grounded in the documents.
+- "citations": a JSON array of objects shaped exactly {{"page": <integer page number>, "text": "<verbatim quote from that page>"}}. Use the exact page numbers shown in the document. Return an empty array if there is no supporting quote.
+- "checklist": a JSON array of concrete, document-specific strings telling the user exactly what to attach, confirm, sign or submit for THIS document. Do not use generic boilerplate.
+- "risk_check": a string describing the real weaknesses, missing information and risks of this case.
+
+Do not add Markdown, code fences or any text outside the JSON object.
+"""
+
+
+_FENCE = re.compile(r"```(?:json|javascript|js)?", re.IGNORECASE)
+
+
+def strip_code_fences(text: str) -> str:
+    """Remove Markdown code fences (```` ``` ```` or ```` ```json ... ``` ````)."""
+    text = text.strip()
+    if "```" in text:
+        text = _FENCE.sub("", text).replace("```", "").strip()
+    return text
 
 
 def _extract_json(raw_response: str) -> str:
-    """Strip Markdown fences or surrounding prose that LLMs often add."""
-    text = raw_response.strip()
-    if text.startswith("```"):
-        text = _FENCED.sub("", text).strip()
+    """Strip Markdown fences and surrounding prose before json.loads."""
+    text = strip_code_fences(raw_response)
     if not text.startswith("{"):
         start, end = text.find("{"), text.rfind("}")
         if start != -1 and end > start:
@@ -70,7 +91,8 @@ def parse_json_response(raw_response: str, error_message: str) -> dict:
     try:
         data = json.loads(_extract_json(raw_response))
     except json.JSONDecodeError as exc:
-        raise ValueError(error_message) from exc
+        snippet = " ".join(raw_response.strip().split())[:400]
+        raise ValueError(f"{error_message} Raw response: {snippet!r}") from exc
 
     if not isinstance(data, dict):
         raise ValueError("AI response must be a JSON object.")
@@ -295,8 +317,8 @@ Do not add Markdown or text outside the JSON.
 
     # Step 7: Generate AI response
     raw_response = generate_response(
-        PROMPTS[domain],
-        user_prompt
+        STRICT_SYSTEM_PROMPT.format(domain=domain) + "\n" + PROMPTS[domain],
+        user_prompt,
     )
 
     response_data = parse_json_response(
@@ -478,7 +500,8 @@ RULES:
 
 Return ONLY the JSON object."""
 
-    raw_response = generate_response(PROMPTS[domain], user_prompt)
+    system_prompt = STRICT_SYSTEM_PROMPT.format(domain=domain) + "\n" + PROMPTS[domain]
+    raw_response = generate_response(system_prompt, user_prompt)
     return _coerce_result(
         parse_json_response(raw_response, "The AI did not return valid JSON."),
         domain,
@@ -495,8 +518,10 @@ def _coerce_result(data: dict, domain: str, valid_pages: set[int]) -> dict:
     if missing:
         raise ValueError(f"AI response is missing required keys: {sorted(missing)}")
 
-    if data.get("domain") != domain:
-        raise ValueError("AI returned an incorrect domain.")
+    raw_domain = data.get("domain")
+    if isinstance(raw_domain, str) and raw_domain.strip():
+        if raw_domain.strip().lower() != domain:
+            raise ValueError(f"AI returned an incorrect domain: {raw_domain!r}")
 
     draft = data.get("draft_letter")
     if not isinstance(draft, str) or not draft.strip():

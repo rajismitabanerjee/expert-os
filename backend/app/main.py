@@ -539,10 +539,37 @@ def create_app(
                 logger.warning("swept_stuck_jobs", extra={"ctx": {"count": swept}})
         except Exception:
             logger.exception("startup_maintenance_failed")
+        if resolved.ANALYSIS_PROVIDER == "ai":
+            try:
+                from app.ai_pipeline.llm import describe_provider
+
+                logger.info(
+                    "ai_provider_ready",
+                    extra={
+                        "ctx": {
+                            "llm": describe_provider(),
+                            "function": resolved.AI_FUNCTION_PATH,
+                        }
+                    },
+                )
+            except Exception as exc:
+                logger.error(
+                    "ai_provider_not_ready",
+                    extra={
+                        "ctx": {
+                            "reason": str(exc)[:300],
+                            "function": resolved.AI_FUNCTION_PATH,
+                        }
+                    },
+                )
         logger.info(
             "startup_complete",
             extra={
-                "ctx": {"env": resolved.ENV, "provider": resolved.ANALYSIS_PROVIDER}
+                "ctx": {
+                    "env": resolved.ENV,
+                    "provider": resolved.ANALYSIS_PROVIDER,
+                    "fallback_to_mock": resolved.DEMO_FALLBACK_TO_MOCK,
+                }
             },
         )
         yield

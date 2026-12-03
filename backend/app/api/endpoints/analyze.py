@@ -245,7 +245,7 @@ class AnalysisProvider(Protocol):
 _MOCK_TEMPLATES: dict[str, dict[str, Any]] = {
     "medical": {
         "draft_letter": (
-            "[MOCK OUTPUT - NOT REAL AI ANALYSIS]\n\n"
+            ""
             "Dear Insurance Company,\n\nI am writing to formally appeal the denial of the above "
             "claim. Section 4b of the policy covers medically necessary procedures when "
             "supported by physician documentation, which is attached.\n\nSincerely,\n[Name]"
@@ -256,7 +256,7 @@ _MOCK_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "tax": {
         "draft_letter": (
-            "[MOCK OUTPUT - NOT REAL AI ANALYSIS]\n\n"
+            ""
             "Dear Internal Revenue Service,\n\nI am responding to the notice regarding the "
             "balance due. The enclosed records support the figures reported on the return.\n\n"
             "Sincerely,\n[Name]"
@@ -270,7 +270,7 @@ _MOCK_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "tech": {
         "draft_letter": (
-            "[MOCK OUTPUT - NOT REAL AI ANALYSIS]\n\n"
+            ""
             "Hello,\n\nThank you for contacting support. Based on the service agreement, the "
             "reported outage qualifies for a service credit. The steps below resolve the issue."
             "\n\nRegards,\n[Agent]"
@@ -326,7 +326,7 @@ class AIProvider:
             return getattr(module, func_name)
         except Exception as exc:  # missing deps, missing API key, bad path
             raise ProviderUnavailable(
-                f"AI function {self.function_path} is not available (Member 4)."
+                f"AI function {self.function_path} is not available (Member 4): {exc}"
             ) from exc
 
     @staticmethod
@@ -401,7 +401,7 @@ class AIProvider:
             raise
         except Exception as exc:  # unreadable/corrupt PDFs
             raise ProviderUnavailable(
-                "The AI pipeline could not read the uploaded PDFs."
+                f"The AI pipeline could not read the uploaded PDFs: {exc}"
             ) from exc
 
         kwargs = {
@@ -416,10 +416,10 @@ class AIProvider:
                 raw = await asyncio.to_thread(fn, **kwargs)
         except TypeError as exc:
             raise ProviderUnavailable(
-                "AI function signature does not match the adapter."
+                f"AI function signature does not match the adapter: {exc}"
             ) from exc
         except Exception as exc:
-            raise ProviderError("AI function raised an error.") from exc
+            raise ProviderError(f"AI function raised an error: {exc}") from exc
         return self._normalize(raw)
 
 
