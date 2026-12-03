@@ -282,14 +282,7 @@ Install the backend dependencies if a `requirements.txt` file is available:
 
 ```bash
 pip install -r requirements.txt
-```
-
-Start the FastAPI application using the backend's configured entry point.
-
-For example, if the entry point is `main.py`:
-
-```bash
-uvicorn main:app --reload
+uvicorn app.main:app --reload --port 8000
 ```
 
 The backend should be available at:
@@ -297,6 +290,10 @@ The backend should be available at:
 ```text
 http://localhost:8000
 ```
+
+API documentation is available at `http://localhost:8000/docs`, and the health
+check is at `http://localhost:8000/health`. The main document endpoints are
+`POST /api/v1/upload` and `POST /api/v1/analyze`.
 
 *Follow the actual backend configuration and environment variables provided by the team.*
 
@@ -317,9 +314,12 @@ ExpertOS is developed by a four-member team.
 | Member | Responsibility |
 |---|---|
 | Member 1 | Lead Frontend Engineering, UI/UX, Workspace, PDF Viewer, Manager Dashboard, Authentication |
-| Member 2 | Full-stack Integration, Automation UI, n8n and Sponsor Integrations |
-| Member 3 | Backend Engineering, FastAPI, Database and API Development |
-| Member 4 | AI/RAG Pipeline, Document Processing, Prompt Engineering and OpenRouter Integration |
+| Member 2 | Full-stack Integration, Automation UI, n8n automation and webhooks, and Sponsor Integrations |
+| Member 3 | Backend Engineering, FastAPI, Database and API Development, and Crustdata |
+| Member 4 | AI/RAG Pipeline, Document Processing, Prompt Engineering, OpenRouter Integration, and Olostep |
+
+Coordinate with the responsible member before modifying files assigned to
+another member.
 
 ---
 
