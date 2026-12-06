@@ -152,9 +152,6 @@ flowchart TD
     DRAFT --> FE
     RISK --> FE
 ```
-
----
-
 ## AI and Sponsor Integrations
 
 The project explores the use of sponsor tools and external services to support document processing, AI workflows, automation, testing, and deployment.
@@ -306,45 +303,22 @@ Create your local environment file and add the appropriate credentials.
 **Never commit `.env` or `.env.local` files, API keys, or secret credentials to GitHub.**
 
 ---
-
-## Team and Responsibilities
-
-ExpertOS is developed by a four-member team.
-
-| Member | Responsibility |
-|---|---|
-| Member 1 | Lead Frontend Engineering, UI/UX, Workspace, PDF Viewer, Manager Dashboard, Authentication |
-| Member 2 | Full-stack Integration, Automation UI, n8n automation and webhooks, and Sponsor Integrations |
-| Member 3 | Backend Engineering, FastAPI, Database and API Development, and Crustdata |
-| Member 4 | AI/RAG Pipeline, Document Processing, Prompt Engineering, OpenRouter Integration, and Olostep |
-
-Coordinate with the responsible member before modifying files assigned to
-another member.
-
----
-
 ## Current Project Status
 
-ExpertOS is being developed as a hackathon project.
+ExpertOS is a working prototype developed for a hackathon. The application includes a fully functional frontend workspace, secure role-based authentication (Clerk), real-time AI drafting, and a Manager Review Dashboard. 
 
-The frontend includes the main application interface, authentication, workspace, document viewer, draft editor, and manager review experience.
-
-Some workflows and sponsor-related demonstrations use simulated or sample data. Full production-grade AI, backend, and external service integrations depend on the corresponding backend implementation, credentials, and deployment configuration.
-
-The project should therefore be understood as a working prototype rather than a fully deployed production service.
+The AI pipeline utilizes a Retrieval-Augmented Generation (RAG) architecture with Pinecone, LlamaParse, and OpenRouter. Some sponsor-related workflows (like external data enrichment and web scraping) use simulated data for the demonstration. The project is currently optimized for local development rather than a production deployment.
 
 ---
 
-## Future Scope
+## Roadmap & Future Scope
 
-Potential future improvements include:
+While ExpertOS is currently a prototype, the architecture is designed to scale. Our next steps include:
 
-- More document domains and specialized workflows.
-- Improved retrieval accuracy and citation verification.
-- Stronger document validation and risk analysis.
-- Expanded manager review and collaboration.
-- More complete backend and AI integration.
-- Production deployment and security improvements.
+- **Expanded Domains:** Adding specialized workflows for HR compliance, real estate contracts, and financial auditing.
+- **Advanced AI & Validation:** Upgrading the "Opposing Agent" to run multi-pass verification for even higher citation accuracy.
+- **Enterprise Collaboration:** Enhancing the Manager Dashboard with multi-user team workspaces, audit trails, and Slack/Teams integrations.
+- **Cloud Infrastructure:** Deploying the FastAPI backend and PostgreSQL database to a secure cloud environment (AWS/Render) with enterprise-grade data encryption.
 
 ---
 
@@ -353,10 +327,3 @@ Potential future improvements include:
 We believe access to clear, reliable document assistance should not depend on how much someone can afford to pay an expert.
 
 **ExpertOS — Making expert-level assistance more accessible, one document at a time.**
-
----
-
-Never commit API keys or .env files.
->>>>>>> feat/automation-ui
-=======
->>>>>>> b96d8f65fbb3eb469f7c29804f79ca65d13fc234
